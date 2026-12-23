@@ -21,6 +21,8 @@ export interface Couple {
   members: [string, string];
   /** Per-couple nicknames by uid; cleared when the couple disconnects. */
   nicknames?: Record<string, string>;
+  /** Day the couple got together, "YYYY-MM-DD"; kept when they disconnect. */
+  anniversary?: string;
   createdAt: Timestamp;
 }
 

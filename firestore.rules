@@ -2,7 +2,8 @@ rules_version = '2';
 
 // Data model
 //   users/{uid}                     profile, points, partnerId, coupleId
-//   couples/{coupleId}              { members: [uidA, uidB], nicknames: {uid: name} }  (uids sorted, id = "uidA_uidB")
+//   couples/{coupleId}              { members: [uidA, uidB], nicknames: {uid: name}, anniversary: "YYYY-MM-DD" }
+//                                   (uids sorted, id = "uidA_uidB")
 //   couples/{coupleId}/quests/{id}
 //   couples/{coupleId}/rewards/{id}
 //   couples/{coupleId}/claims/{id}
@@ -83,11 +84,14 @@ service cloud.firestore {
             == request.resource.data.members[0];
 
       // Nicknames are per couple: members may set them (keyed by member uid);
-      // disconnecting clears the map.
+      // disconnecting clears the map. The anniversary is an optional calendar date.
       allow update: if isMember(coupleId)
-        && changedOnly(['nicknames'])
+        && changedOnly(['nicknames', 'anniversary'])
         && request.resource.data.nicknames is map
-        && request.resource.data.nicknames.keys().hasOnly(resource.data.members);
+        && request.resource.data.nicknames.keys().hasOnly(resource.data.members)
+        && (!('anniversary' in request.resource.data)
+            || (request.resource.data.anniversary is string
+                && request.resource.data.anniversary.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')));
       allow delete: if false;
 
       // ----------------------------------------------------------- quests

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { deleteDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/lib/auth-context";
+import { daysTogether } from "@/lib/anniversary";
 import { coupleDoc } from "@/lib/couple";
 import { useI18n } from "@/lib/i18n";
 import { useCoupleCollection } from "@/lib/hooks/useCoupleCollection";
@@ -50,7 +51,7 @@ function sortQuests(list: Quest[], key: SortKey) {
 export default function HomePage() {
   const { t } = useI18n();
   const toast = useToast();
-  const { firebaseUser, userDoc, partnerDoc, coupleId, myName, partnerName } = useAuth();
+  const { firebaseUser, userDoc, partnerDoc, coupleId, anniversary, myName, partnerName } = useAuth();
   const { items: quests, loading, error } = useCoupleCollection<Quest>(coupleId, "quests");
   const [completing, setCompleting] = useState<string | null>(null);
   const [form, setForm] = useState<{ quest?: Quest } | null>(null);
@@ -69,6 +70,7 @@ export default function HomePage() {
   const partnerId = userDoc?.partnerId ?? null;
   const myLabel = myName || t("common.you");
   const partnerLabel = partnerName || t("common.partner");
+  const days = anniversary ? daysTogether(anniversary, nowMs) : null;
 
   async function toggleQuestStatus(quest: Quest) {
     if (completing || !uid || !coupleId || !quest.id) return;
@@ -169,17 +171,33 @@ export default function HomePage() {
         <p className="text-sm text-muted">{t("home.subtitle")}</p>
       </header>
 
-      <div className="mb-5 flex items-center gap-3 rounded-3xl bg-gradient-to-br from-accent-soft to-gold-soft p-4">
-        <div className="flex flex-1 items-center gap-2.5">
-          <Avatar src={userDoc?.photoURL} name={myLabel} className="h-10 w-10 rounded-full ring-2 ring-card" />
+      <div className="mb-5 flex items-center gap-2 rounded-3xl bg-gradient-to-br from-accent-soft to-gold-soft p-4">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <Avatar src={userDoc?.photoURL} name={myLabel} className="h-10 w-10 shrink-0 rounded-full ring-2 ring-card" />
           <div className="min-w-0">
             <p className="truncate text-xs font-bold text-muted">{myLabel}</p>
             <p className="text-xl font-black text-accent">{userDoc?.points ?? 0}</p>
           </div>
         </div>
-        <span className="text-xl" aria-hidden="true">💞</span>
-        <div className="flex flex-1 flex-row-reverse items-center gap-2.5 text-right">
-          <Avatar src={partnerDoc?.photoURL} name={partnerLabel} className="h-10 w-10 rounded-full ring-2 ring-card" />
+        {days !== null ? (
+          <p className="flex shrink-0 flex-col items-center leading-tight">
+            <span className="text-xl" aria-hidden="true">💞</span>
+            <span className="sr-only">{t("home.together")} </span>
+            <span className="text-lg font-black text-accent">{days}</span>{" "}
+            <span className="text-[11px] font-bold text-muted">
+              {t(days === 1 ? "home.togetherDay" : "home.togetherDays")}
+            </span>
+          </p>
+        ) : anniversary === undefined ? (
+          <span className="text-xl" aria-hidden="true">💞</span>
+        ) : (
+          <Link href="/profile" className="flex min-h-11 max-w-12 shrink-0 min-[360px]:max-w-16 flex-col items-center text-center leading-tight">
+            <span className="text-xl" aria-hidden="true">💞</span>
+            <span className="text-[11px] font-bold text-accent">{t("home.setAnniversary")}</span>
+          </Link>
+        )}
+        <div className="flex min-w-0 flex-1 flex-row-reverse items-center gap-2 text-right">
+          <Avatar src={partnerDoc?.photoURL} name={partnerLabel} className="h-10 w-10 shrink-0 rounded-full ring-2 ring-card" />
           <div className="min-w-0">
             <p className="truncate text-xs font-bold text-muted">{partnerLabel}</p>
             <p className="text-xl font-black text-accent">{partnerDoc?.points ?? 0}</p>

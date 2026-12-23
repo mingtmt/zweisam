@@ -22,6 +22,8 @@ interface AuthContextValue {
   coupleId: string | null;
   /** Per-couple nicknames by uid (empty when unpaired). */
   nicknames: Record<string, string>;
+  /** "YYYY-MM-DD", null when not set, undefined until the couple doc has loaded. */
+  anniversary: string | null | undefined;
   /** Nickname within the couple, else Google display name. */
   myName: string;
   partnerName: string;
@@ -131,6 +133,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [uid, partnerId, readyCoupleId, nicknamesMissing]);
 
   const nicknames = couple?.nicknames ?? {};
+  const anniversary = couple ? couple.anniversary ?? null : undefined;
   const myName = (uid && nicknames[uid]) || userDoc?.displayName || "";
   const partnerName = (partnerId && nicknames[partnerId]) || partnerDoc?.displayName || "";
 
@@ -144,6 +147,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         partnerDoc,
         coupleId: readyCoupleId,
         nicknames,
+        anniversary,
         myName,
         partnerName,
         loading,

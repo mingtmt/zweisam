@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type InputHTMLAttributes } from "react";
 import { useRouter } from "next/navigation";
 import {
   collection,
@@ -15,6 +15,7 @@ import {
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/lib/auth-context";
+import { parseCalendarDate, toCalendarDate } from "@/lib/anniversary";
 import { coupleIdFor, coupleMembers } from "@/lib/couple";
 import { LOCALES, useI18n, type MessageKey } from "@/lib/i18n";
 import { logOut } from "@/lib/auth";
@@ -32,14 +33,16 @@ class PairError extends Error {
   }
 }
 
-function NicknameEditor({
+function InlineEditor({
   initial,
-  placeholder,
+  label,
+  inputProps,
   onSave,
   onDone,
 }: {
   initial: string;
-  placeholder: string;
+  label: string;
+  inputProps?: InputHTMLAttributes<HTMLInputElement>;
   onSave: (value: string) => Promise<void>;
   onDone: () => void;
 }) {
@@ -55,6 +58,8 @@ function NicknameEditor({
         try {
           await onSave(draft.trim());
           onDone();
+        } catch {
+          // onSave already reported the error; keep the editor open to retry
         } finally {
           setSaving(false);
         }
@@ -64,9 +69,10 @@ function NicknameEditor({
         autoFocus
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
-        placeholder={placeholder}
-        maxLength={30}
-        className={`${inputClass} py-2.5`}
+        placeholder={label}
+        aria-label={label}
+        className={`${inputClass} min-w-0 py-2.5`}
+        {...inputProps}
       />
       <Button type="submit" disabled={saving}>
         {saving ? "…" : t("common.save")}
@@ -77,20 +83,22 @@ function NicknameEditor({
 
 export default function ProfilePage() {
   const router = useRouter();
-  const { t, locale, setLocale } = useI18n();
+  const { t, locale, setLocale, formatDate } = useI18n();
   const toast = useToast();
-  const { firebaseUser, userDoc, partnerDoc: partner, coupleId, nicknames, myName, partnerName } = useAuth();
+  const { firebaseUser, userDoc, partnerDoc: partner, coupleId, nicknames, anniversary, myName, partnerName } = useAuth();
   const [copied, setCopied] = useState(false);
   const [inviteCodeInput, setInviteCodeInput] = useState("");
   const [pairing, setPairing] = useState(false);
   const [pairError, setPairError] = useState("");
   const [disconnecting, setDisconnecting] = useState(false);
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
-  const [editing, setEditing] = useState<"own" | "partner" | null>(null);
+  const [editing, setEditing] = useState<"own" | "partner" | "anniversary" | null>(null);
+  const [today, setToday] = useState("");
 
   if (!userDoc || !firebaseUser) return null;
   const uid = firebaseUser.uid;
   const myLabel = myName || userDoc.displayName;
+  const anniversaryDate = anniversary ? parseCalendarDate(anniversary) : null;
 
   const handleLogout = async () => {
     await logOut();
@@ -127,6 +135,17 @@ export default function ProfilePage() {
     } catch (e) {
       console.error(e);
       toast(t("profile.err.nickname"), "error");
+      throw e;
+    }
+  };
+
+  const saveAnniversary = async (value: string) => {
+    if (!coupleId) return;
+    try {
+      await updateDoc(doc(db, "couples", coupleId), { anniversary: value || deleteField() });
+    } catch (e) {
+      console.error(e);
+      toast(t("profile.err.anniversary"), "error");
       throw e;
     }
   };
@@ -182,7 +201,7 @@ export default function ProfilePage() {
     try {
       const leavingCoupleId = coupleId ?? userDoc.coupleId ?? null;
       await runTransaction(db, async (tx) => {
-        // Quests/rewards are kept so re-pairing restores them; nicknames are not.
+        // Quests, rewards and the anniversary are kept so re-pairing restores them; nicknames are not.
         if (leavingCoupleId) tx.update(doc(db, "couples", leavingCoupleId), { nicknames: {} });
         tx.update(doc(db, "users", uid), { partnerId: null, coupleId: null });
         tx.update(doc(db, "users", partnerId), { partnerId: null, coupleId: null });
@@ -217,9 +236,10 @@ export default function ProfilePage() {
         </div>
         <p className="text-sm text-muted">{userDoc.email}</p>
         {editing === "own" && (
-          <NicknameEditor
+          <InlineEditor
             initial={myLabel}
-            placeholder={t("profile.yourNickname")}
+            label={t("profile.yourNickname")}
+            inputProps={{ maxLength: 30 }}
             onSave={saveNickname(uid)}
             onDone={() => setEditing(null)}
           />
@@ -261,9 +281,10 @@ export default function ProfilePage() {
                   <PointsPill>{partner.points}</PointsPill>
                 </div>
                 {editing === "partner" && (
-                  <NicknameEditor
+                  <InlineEditor
                     initial={partnerName}
-                    placeholder={t("profile.theirNickname")}
+                    label={t("profile.theirNickname")}
+                    inputProps={{ maxLength: 30 }}
                     onSave={saveNickname(userDoc.partnerId)}
                     onDone={() => setEditing(null)}
                   />
@@ -271,6 +292,38 @@ export default function ProfilePage() {
                 <p className="text-xs text-muted">{t("profile.partnerNicknameHint")}</p>
                 {nicknames[uid] && (
                   <p className="text-sm italic text-muted">{t("profile.theyCallYou", { name: nicknames[uid] })}</p>
+                )}
+                {anniversary !== undefined && (
+                  <div className="rounded-2xl bg-soft p-3">
+                    <div className="flex items-center gap-3">
+                      <span className="text-xl" aria-hidden="true">💞</span>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-bold text-muted">{t("profile.anniversary")}</p>
+                        <p className="font-extrabold">
+                          {anniversaryDate ? formatDate(anniversaryDate) : t("profile.anniversaryUnset")}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setToday(toCalendarDate(new Date()));
+                          setEditing(editing === "anniversary" ? null : "anniversary");
+                        }}
+                        className="shrink-0 rounded-full px-2 py-1 text-xs font-bold text-accent hover:bg-accent-soft"
+                      >
+                        {t(editing === "anniversary" ? "common.cancel" : "common.edit")}
+                      </button>
+                    </div>
+                    {editing === "anniversary" && (
+                      <InlineEditor
+                        initial={anniversary ?? ""}
+                        label={t("profile.anniversary")}
+                        inputProps={{ type: "date", min: "1900-01-01", max: today }}
+                        onSave={saveAnniversary}
+                        onDone={() => setEditing(null)}
+                      />
+                    )}
+                  </div>
                 )}
               </>
             ) : (
